@@ -2,11 +2,11 @@ import { expect, test } from "@playwright/test";
 
 test.describe("小組記帳與分帳 App - 端對端使用者故事驗收 (User Stories 1–10)", () => {
   test("首頁可載入並顯示應用程式名稱與目前帳本", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/ledgers");
 
-    await expect(page).toHaveTitle("小組記帳與分帳 App");
+    await expect(page).toHaveTitle("記帳 App");
     await expect(
-      page.getByRole("heading", { name: "小組記帳與分帳 App" }),
+      page.getByRole("heading", { name: "記帳 App" }),
     ).toBeVisible();
     await expect(page.getByTestId("active-ledger-title")).toHaveText(
       "花蓮三天兩夜旅遊帳本",
@@ -14,7 +14,7 @@ test.describe("小組記帳與分帳 App - 端對端使用者故事驗收 (User 
   });
 
   test("User Story 1：建立個人帳號與重複帳號驗證", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/ledgers");
 
     await page.getByRole("button", { name: "帳號管理 / 建立帳號" }).click();
 
@@ -63,7 +63,7 @@ test.describe("小組記帳與分帳 App - 端對端使用者故事驗收 (User 
   test("User Story 2, 3, 9：建立群組與邀請連結 QR Code、失效連結檢查、移除成員檢查", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/ledgers");
 
     await page.getByRole("button", { name: "群組與成員", exact: true }).click();
 
@@ -119,7 +119,7 @@ test.describe("小組記帳與分帳 App - 端對端使用者故事驗收 (User 
   test("User Story 4, 5, 8：新增支出欄位驗證、平均分攤與指定金額檢查、管理者修改支出", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/ledgers");
     await page.getByRole("button", { name: "支出帳目", exact: true }).click();
 
     // User Story 4 Scenario 2: 金額為空白或小於等於 0
@@ -158,7 +158,7 @@ test.describe("小組記帳與分帳 App - 端對端使用者故事驗收 (User 
   test("User Story 6, 7, 10：查看結算、標記還款與超額檢查、查看支出統計圓餅圖", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/ledgers");
 
     // User Story 6: 查看結算頁面
     await page.getByLabel("快速切換測試會員").selectOption("user-member-3");

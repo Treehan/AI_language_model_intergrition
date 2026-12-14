@@ -22,6 +22,8 @@ export interface LedgerInvite {
   code: string;
   active: boolean;
   expiresAt: string;
+  /** 到期時間（epoch 毫秒整數），供 Firestore Security Rules 與 request.time 比對 */
+  expiresAtMs?: number;
   createdBy: string;
 }
 

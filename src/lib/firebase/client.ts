@@ -4,7 +4,13 @@
  */
 import { type FirebaseApp, getApp, getApps, initializeApp } from "firebase/app";
 import { type Auth, getAuth } from "firebase/auth";
-import { type Firestore, getFirestore } from "firebase/firestore";
+import {
+  type Firestore,
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+} from "firebase/firestore";
 
 export function isFirebaseEnabled(): boolean {
   return process.env.NEXT_PUBLIC_FIREBASE_ENABLED === "true";
@@ -43,9 +49,30 @@ export function getFirebaseClientAuth(): Auth {
   return getAuth(getFirebaseClientApp());
 }
 
+let firestoreInstance: Firestore | null = null;
+
 /**
  * 取得 Cloud Firestore 實例
+ * 瀏覽器端啟用 IndexedDB 離線快取：斷線時寫入先存在本機，關掉分頁也不會遺失，連線後自動同步
  */
 export function getFirebaseClientDb(): Firestore {
-  return getFirestore(getFirebaseClientApp());
+  if (firestoreInstance) {
+    return firestoreInstance;
+  }
+  const app = getFirebaseClientApp();
+  if (typeof window === "undefined" || typeof indexedDB === "undefined") {
+    firestoreInstance = getFirestore(app);
+    return firestoreInstance;
+  }
+  try {
+    firestoreInstance = initializeFirestore(app, {
+      localCache: persistentLocalCache({
+        tabManager: persistentMultipleTabManager(),
+      }),
+    });
+  } catch {
+    // 已被其他程式初始化過（例如開發時熱更新），沿用既有實例
+    firestoreInstance = getFirestore(app);
+  }
+  return firestoreInstance;
 }

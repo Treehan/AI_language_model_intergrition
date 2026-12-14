@@ -618,7 +618,8 @@ export function createLedgerInState(
   const inviteCode =
     params.inviteCode ??
     `INV-${crypto.randomUUID().replaceAll("-", "").slice(0, 8).toUpperCase()}`;
-  const expiresAt = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString();
+  const expiresAtMs = Date.now() + 90 * 24 * 60 * 60 * 1000;
+  const expiresAt = new Date(expiresAtMs).toISOString();
 
   const newLedger: Ledger = {
     id: ledgerId,
@@ -640,6 +641,7 @@ export function createLedgerInState(
       code: inviteCode,
       active: true,
       expiresAt,
+      expiresAtMs,
       createdBy: currentUid,
     },
     createdAt: now,
@@ -771,6 +773,7 @@ export function toggleLedgerInviteInState(
     return { nextState: state, error: "僅群組管理者可變更邀請連結設定" };
   }
 
+  const renewedExpiresAtMs = Date.now() + 90 * 24 * 60 * 60 * 1000;
   const updatedLedger: Ledger = {
     ...ledger,
     invite: {
@@ -779,9 +782,8 @@ export function toggleLedgerInviteInState(
       ...(active
         ? {
             code: `INV-${crypto.randomUUID().replaceAll("-", "").slice(0, 8).toUpperCase()}`,
-            expiresAt: new Date(
-              Date.now() + 90 * 24 * 60 * 60 * 1000,
-            ).toISOString(),
+            expiresAt: new Date(renewedExpiresAtMs).toISOString(),
+            expiresAtMs: renewedExpiresAtMs,
           }
         : {}),
     },

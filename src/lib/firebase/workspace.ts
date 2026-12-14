@@ -130,15 +130,22 @@ export function createFirebaseDocumentId(collectionName: string): string {
   return doc(collection(getFirebaseClientDb(), collectionName)).id;
 }
 
+/**
+ * 透過邀請連結加入 Firebase 帳本。
+ * 加入者尚非成員、無法先讀取帳本，因此以 joinInviteCode 欄位提交邀請碼，
+ * 由 firestore.rules 比對 invite.code、啟用狀態與到期時間，且新成員一律為 'Member'。
+ */
 export async function joinFirebaseLedgerByInvite(params: {
   ledgerId: string;
+  inviteCode: string;
   uid: string;
   displayName: string;
   email: string;
 }): Promise<void> {
   await updateDoc(doc(getFirebaseClientDb(), "ledgers", params.ledgerId), {
     members: arrayUnion(params.uid),
-    [`roles.${params.uid}`]: "Editor",
+    joinInviteCode: params.inviteCode,
+    [`roles.${params.uid}`]: "Member",
     [`memberProfiles.${params.uid}`]: {
       uid: params.uid,
       displayName: params.displayName,

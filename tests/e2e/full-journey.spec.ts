@@ -7,10 +7,10 @@ test.describe("小組記帳與分帳 App - 端對端全功能流程驗證 (End-t
     // -------------------------------------------------------------------------
     // 步驟 1: 進入首頁，驗證應用程式標題與預設帳本載入
     // -------------------------------------------------------------------------
-    await page.goto("/");
-    await expect(page).toHaveTitle("小組記帳與分帳 App");
+    await page.goto("/ledgers");
+    await expect(page).toHaveTitle("記帳 App");
     await expect(
-      page.getByRole("heading", { name: "小組記帳與分帳 App" }),
+      page.getByRole("heading", { name: "記帳 App" }),
     ).toBeVisible();
     await expect(page.getByTestId("active-ledger-title")).toHaveText(
       "花蓮三天兩夜旅遊帳本",

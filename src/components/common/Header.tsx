@@ -107,10 +107,10 @@ export function AppHeader({
           </div>
           <div>
             <h1 className="text-xl font-bold tracking-tight text-slate-900">
-              小組記帳與分帳 App
+              記帳 App
             </h1>
             <p className="text-xs text-slate-500">
-              嚴格整數金額運算 ｜ 多人共用帳本與即時最少轉帳結算
+              個人收支、帳戶與預算管理 ｜ 也能和朋友一起分帳
             </p>
           </div>
         </div>

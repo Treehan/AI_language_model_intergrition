@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "小組記帳與分帳 App",
-  description: "小組共同記帳與分帳應用程式的測試基礎。",
+  title: "記帳 App",
+  description: "個人收支記帳、帳戶與預算管理，也支援多人分帳。",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

@@ -1,13 +1,13 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import Home from "../../src/app/page";
+import LedgersPage from "../../src/app/ledgers/page";
 
 describe("小組記帳與分帳 App - 整合單元測試 (User Stories 1–10)", () => {
   it("顯示應用程式名稱、預設帳本標題、新增支出並支援切換至結算與統計頁面", () => {
-    render(<Home />);
+    render(<LedgersPage />);
 
     expect(
-      screen.getByRole("heading", { name: "小組記帳與分帳 App" }),
+      screen.getByRole("heading", { name: "記帳 App" }),
     ).toBeInTheDocument();
     expect(screen.getByTestId("active-ledger-title")).toHaveTextContent(
       "花蓮三天兩夜旅遊帳本",

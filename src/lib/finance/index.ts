@@ -362,6 +362,25 @@ function isValidISODate(value: string): boolean {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
+/**
+ * 統計頁預設日期區間：從兩個月前的 1 號到本月最後一天（共三個月，依使用者當地日期）。
+ * 例如 2026-12-14 → 2026-10-01 ~ 2026-12-31；2027-01-05 → 2026-11-01 ~ 2027-01-31。
+ */
+export function getDefaultStatisticsDateRange(today: Date): {
+  startDate: string;
+  endDate: string;
+} {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const toDateString = (date: Date) =>
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  const year = today.getFullYear();
+  const month = today.getMonth();
+  return {
+    startDate: toDateString(new Date(year, month - 2, 1)),
+    endDate: toDateString(new Date(year, month + 1, 0)),
+  };
+}
+
 export function validateStatisticsDateRange(
   startDate?: string,
   endDate?: string,

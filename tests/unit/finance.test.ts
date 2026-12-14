@@ -6,6 +6,7 @@ import {
   calculateNetBalances,
   canRemoveMember,
   formatCurrencyInteger,
+  getDefaultStatisticsDateRange,
   getMaxRepayableAmount,
   simplifyDebts,
   sumIntegerAmounts,
@@ -387,6 +388,21 @@ describe("財務計算核心 (lib/finance) - 100% 覆蓋率與領域鐵律驗證
   });
 
   describe("calculateExpenseStatistics & formatCurrencyInteger (User Story 10)", () => {
+    it("統計預設區間為兩個月前 1 號至本月底，並正確跨年與處理大小月", () => {
+      expect(getDefaultStatisticsDateRange(new Date(2026, 11, 14))).toEqual({
+        startDate: "2026-10-01",
+        endDate: "2026-12-31",
+      });
+      expect(getDefaultStatisticsDateRange(new Date(2027, 0, 5))).toEqual({
+        startDate: "2026-11-01",
+        endDate: "2027-01-31",
+      });
+      expect(getDefaultStatisticsDateRange(new Date(2028, 1, 29))).toEqual({
+        startDate: "2027-12-01",
+        endDate: "2028-02-29",
+      });
+    });
+
     it("拒絕無效或反向的統計日期範圍", () => {
       expect(validateStatisticsDateRange()).toEqual({ valid: true });
       expect(

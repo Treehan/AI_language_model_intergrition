@@ -13,6 +13,7 @@ import {
   TransactionPanel,
 } from "@/components/features/transactions/TransactionPanel";
 import { Button } from "@/components/ui/button";
+import { PersonalFinanceWorkspace } from "@/components/features/personal/PersonalFinanceWorkspace";
 import {
   ArrowDownLeft,
   ArrowRight,
@@ -29,6 +30,7 @@ import {
   calculateExpenseStatistics,
   calculateNetBalances,
   formatCurrencyInteger,
+  getDefaultStatisticsDateRange,
   simplifyDebts,
   sumIntegerAmounts,
   validateStatisticsDateRange,
@@ -116,7 +118,33 @@ const PAGE_DESCRIPTIONS: Record<WorkspaceTab, string> = {
   group: "管理帳本、邀請連結、QR Code 與群組成員。",
 };
 
-export function SharedLedgerWorkspace() {
+export type AppSection = "personal" | "group";
+
+/** 頂部的「個人記帳／分帳群組」切換 */
+function SectionSwitcher({ active }: { active: AppSection }) {
+  const items: { id: AppSection; href: string; label: string }[] = [
+    { id: "personal", href: "/", label: "個人記帳" },
+    { id: "group", href: "/ledgers", label: "分帳群組" },
+  ];
+  return (
+    <nav aria-label="切換記帳模式" className="inline-flex rounded-xl bg-slate-200/70 p-1">
+      {items.map((item) => (
+        <a
+          key={item.id}
+          href={item.href}
+          aria-current={active === item.id ? "page" : undefined}
+          className={`rounded-lg px-4 py-1.5 text-sm font-semibold transition ${
+            active === item.id ? "bg-white text-slate-950 shadow-sm" : "text-slate-600 hover:text-slate-900"
+          }`}
+        >
+          {item.label}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
+export function SharedLedgerWorkspace({ section = "group" }: { section?: AppSection } = {}) {
   const firebaseMode = isFirebaseEnabled();
   const [appState, setAppState] = React.useState<AppDatabaseState>(() =>
     firebaseMode ? createEmptyAppState() : loadAppState(),
@@ -138,9 +166,15 @@ export function SharedLedgerWorkspace() {
   const [feedbackSuccess, setFeedbackSuccess] = React.useState<string | null>(
     null,
   );
-  const [statsStartDate, setStatsStartDate] =
-    React.useState<string>("2026-11-01");
-  const [statsEndDate, setStatsEndDate] = React.useState<string>("2026-12-31");
+  const [defaultStatsRange] = React.useState(() =>
+    getDefaultStatisticsDateRange(new Date()),
+  );
+  const [statsStartDate, setStatsStartDate] = React.useState<string>(
+    defaultStatsRange.startDate,
+  );
+  const [statsEndDate, setStatsEndDate] = React.useState<string>(
+    defaultStatsRange.endDate,
+  );
 
   const clearFeedback = () => {
     setFeedbackError(null);
@@ -459,12 +493,19 @@ export function SharedLedgerWorkspace() {
       try {
         const inviteUrl = new URL(inviteCodeOrUrl.trim(), window.location.origin);
         const ledgerId = inviteUrl.searchParams.get("ledger");
-        if (!ledgerId) {
+        const inviteCode = inviteUrl.searchParams.get("invite");
+        if (!ledgerId || !inviteCode) {
           setFeedbackError("請貼上完整的群組邀請連結");
+          return;
+        }
+        if (appState.ledgers[ledgerId]?.members.includes(authProfile.uid)) {
+          setActiveLedgerId(ledgerId);
+          setFeedbackSuccess("你已經是這個群組的成員");
           return;
         }
         await joinFirebaseLedgerByInvite({
           ledgerId,
+          inviteCode,
           uid: authProfile.uid,
           displayName: currentUser?.displayName ?? authProfile.displayName,
           email: authProfile.email,
@@ -646,8 +687,14 @@ export function SharedLedgerWorkspace() {
     setFeedbackSuccess("已將該成員移出群組並發送通知");
   };
 
+  // 只顯示發給自己或全體成員 ("all") 的通知，新到舊排序（Firestore 快照不保證順序）
   const ledgerNotifications = appState.notifications
-    .filter((n) => n.ledgerId === activeLedger?.id)
+    .filter(
+      (n) =>
+        n.ledgerId === activeLedger?.id &&
+        (n.recipientUid === "all" || n.recipientUid === currentUserUid),
+    )
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, 3);
   const activePage =
     WORKSPACE_NAV.find((item) => item.id === activeTab) ?? WORKSPACE_NAV[0];
@@ -716,11 +763,28 @@ export function SharedLedgerWorkspace() {
     );
   }
 
+  if (section === "personal") {
+    return (
+      <div className="min-h-screen bg-[#f5f7f6] text-slate-900">
+        {appHeader}
+        <main className="mx-auto max-w-screen-xl space-y-5 px-4 py-5 sm:px-6 lg:px-8 lg:py-8">
+          <SectionSwitcher active="personal" />
+          <PersonalFinanceWorkspace
+            key={currentUser.uid}
+            uid={currentUser.uid}
+            firebaseMode={firebaseMode}
+          />
+        </main>
+      </div>
+    );
+  }
+
   if (!activeLedger) {
     return (
       <div className="min-h-screen bg-slate-50 text-slate-900">
         {appHeader}
         <main className="mx-auto max-w-6xl space-y-6 px-6 py-8">
+          <SectionSwitcher active="group" />
           <div>
             <h1 className="text-2xl font-bold text-slate-900">尚未加入帳本</h1>
             <p className="mt-1 text-sm text-slate-600">
@@ -753,6 +817,7 @@ export function SharedLedgerWorkspace() {
 
       <main className="mx-auto grid max-w-screen-2xl gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[248px_minmax(0,1fr)] lg:gap-7 lg:px-8 lg:py-8">
         <aside className="space-y-4 lg:sticky lg:top-6 lg:self-start">
+          <SectionSwitcher active="group" />
           <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <label
               htmlFor="workspace-ledger-select"

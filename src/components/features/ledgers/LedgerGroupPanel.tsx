@@ -96,7 +96,7 @@ export function LedgerGroupPanel({
   const inviteInputValue = inviteInput ?? inviteFromUrl;
   const inviteLink = activeLedger
     ? firebaseMode
-      ? `${inviteOrigin}/ledgers?ledger=${encodeURIComponent(activeLedger.id)}`
+      ? `${inviteOrigin}/ledgers?ledger=${encodeURIComponent(activeLedger.id)}&invite=${encodeURIComponent(activeLedger.invite.code)}`
       : `${inviteOrigin}/ledgers?invite=${encodeURIComponent(activeLedger.invite.code)}`
     : "";
 
