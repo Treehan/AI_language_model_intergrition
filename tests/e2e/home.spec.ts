@@ -85,6 +85,9 @@ test.describe("小組記帳與分帳 App - 端對端使用者故事驗收 (User 
     await expect(page.getByTestId("active-ledger-title")).toHaveText(
       "東京賞櫻團",
     );
+    await expect(
+      page.getByTestId("member-row-user-owner-1").getByText("群組管理者"),
+    ).toBeVisible();
     await expect(page.getByTestId("ledger-invite-link")).toContainText(
       "invite=INV-",
     );
@@ -96,7 +99,15 @@ test.describe("小組記帳與分帳 App - 端對端使用者故事驗收 (User 
     );
     await expect(qrCode.locator("path").first()).toBeVisible();
 
-    // 有效邀請碼可讓另一位已登入會員加入，並以一般成員權限加入。
+    // 在群組中先建立支出，確認受邀成員加入後能看到既有帳目。
+    await page.getByRole("button", { name: "支出帳目", exact: true }).click();
+    await page.getByLabel("項目名稱").fill("東京團旅費用");
+    await page.getByLabel(/金額/).fill("1000");
+    await page.getByRole("button", { name: "儲存" }).click();
+    await expect(page.getByText("東京團旅費用", { exact: true })).toBeVisible();
+
+    // 有效邀請碼可讓另一位已登入會員加入，以一般成員權限加入並看到群組帳目。
+    await page.getByRole("button", { name: "群組與成員", exact: true }).click();
     const inviteCode = await page.getByTestId("ledger-invite-code").innerText();
     await page.getByLabel("快速切換測試會員").selectOption("user-member-2");
     await page.getByLabel("邀請連結或邀請碼").fill(inviteCode);
@@ -105,6 +116,8 @@ test.describe("小組記帳與分帳 App - 端對端使用者故事驗收 (User 
     await expect(
       page.getByTestId("member-row-user-member-2").getByText("一般成員"),
     ).toBeVisible();
+    await page.getByRole("button", { name: "支出帳目", exact: true }).click();
+    await expect(page.getByText("東京團旅費用", { exact: true })).toBeVisible();
   });
 
   test("User Story 4, 5, 8：新增支出欄位驗證、平均分攤與指定金額檢查、管理者修改支出", async ({
@@ -119,6 +132,18 @@ test.describe("小組記帳與分帳 App - 端對端使用者故事驗收 (User 
     await page.getByRole("button", { name: "儲存" }).click();
     await expect(page.getByText("請輸入大於 0 的金額")).toBeVisible();
 
+    // User Story 4 Scenario 2: 必須至少選擇一位分攤成員
+    await page.getByLabel(/金額/).fill("100");
+    for (const member of ["陳小美", "林大明", "張雅婷", "王志豪"]) {
+      await page.getByRole("checkbox", { name: member }).uncheck();
+    }
+    await page.getByRole("button", { name: "儲存" }).click();
+    await expect(page.getByText("請至少選擇一位分攤成員")).toBeVisible();
+
+    for (const member of ["陳小美", "林大明", "張雅婷", "王志豪"]) {
+      await page.getByRole("checkbox", { name: member }).check();
+    }
+
     // User Story 5 Scenario 2: 指定金額加總不符
     await page.getByLabel("項目名稱").fill("伴手禮採買");
     await page.getByLabel(/金額/).fill("1000");
@@ -132,18 +157,42 @@ test.describe("小組記帳與分帳 App - 端對端使用者故事驗收 (User 
       page.getByText("分攤金額加總（900 元）與支出總額（1000 元）不符"),
     ).toBeVisible();
 
-    // User Story 5 Scenario 1: 選擇平均分攤並成功儲存
+    // User Story 5 Scenario 1: 三人平均分攤 1000 元，餘數分配後總額仍相符
+    await page.getByRole("checkbox", { name: "王志豪" }).uncheck();
     await page.getByRole("button", { name: "平均分攤" }).click();
     await page.getByRole("button", { name: "儲存" }).click();
-    await expect(
-      page.getByText("伴手禮採買", { exact: true }),
-    ).toBeVisible();
+    const newExpense = page
+      .getByTestId(/^transaction-item-/)
+      .filter({ hasText: "伴手禮採買" });
+    await expect(newExpense).toContainText("NT$ 1,000");
+    await expect(newExpense).toContainText("陳小美：334 元");
+    await expect(newExpense).toContainText("林大明：333 元");
+    await expect(newExpense).toContainText("張雅婷：333 元");
+    await expect(newExpense).not.toContainText("王志豪：");
+
+    // User Story 4：新增支出後，各成員餘額即時更新。
+    await page.getByRole("button", { name: "結算還款", exact: true }).click();
+    await expect(page.getByTestId("settlement-balance-user-owner-1")).toContainText(
+      "+1066 元（應收）",
+    );
+    await expect(page.getByTestId("settlement-balance-user-member-2")).toContainText(
+      "-233 元（欠款 233 元）",
+    );
+    await expect(page.getByTestId("settlement-balance-user-member-3")).toContainText(
+      "-833 元（欠款 833 元）",
+    );
 
     // User Story 8: 群組管理者修改支出並保留修改紀錄
+    await page.getByRole("button", { name: "支出帳目", exact: true }).click();
     await page.getByRole("button", { name: "修改東大門夜市聚餐" }).click();
     await page.getByLabel(/金額/).fill("1200");
     await page.getByRole("button", { name: "儲存" }).click();
     await expect(page.getByText(/修改紀錄：原為「東大門夜市聚餐」/)).toBeVisible();
+    await expect(
+      page
+        .getByTestId(/^transaction-item-/)
+        .filter({ hasText: "東大門夜市聚餐" }),
+    ).toContainText("NT$ 1,200");
   });
 
   test("User Story 6, 7, 10：查看結算、標記還款與超額檢查、查看支出統計圓餅圖", async ({
@@ -155,6 +204,16 @@ test.describe("小組記帳與分帳 App - 端對端使用者故事驗收 (User 
     await page.getByLabel("快速切換測試會員").selectOption("user-member-3");
     await page.getByRole("button", { name: "結算還款", exact: true }).click();
     await expect(page.getByText("建議還款方式（最少轉帳次數）")).toBeVisible();
+    await expect(page.getByTestId("settlement-balance-user-member-3")).toContainText(
+      "-500 元（欠款 500 元）",
+    );
+    await expect(page.getByTestId("suggested-transfer-item")).toHaveCount(2);
+    await expect(page.getByTestId("suggested-transfer-item").first()).toContainText(
+      "張雅婷 應支付給 陳小美",
+    );
+    await expect(page.getByTestId("suggested-transfer-item").first()).toContainText(
+      "NT$ 400",
+    );
 
     // User Story 7 Scenario 2: 還款金額超過目前欠款
     // 預設帳本中，張雅婷欠款 500 元（其中對陳小美建議還款 400 元、對林大明 100 元）
@@ -176,6 +235,12 @@ test.describe("小組記帳與分帳 App - 端對端使用者故事驗收 (User 
     await expect(
       page.getByText("收款人已確認", { exact: true }),
     ).toBeVisible();
+    await expect(page.getByTestId("settlement-balance-user-member-3")).toContainText(
+      "-400 元（欠款 400 元）",
+    );
+    await expect(page.getByTestId("settlement-balance-user-member-2")).toContainText(
+      "0 元（已結清）",
+    );
 
     // User Story 10: 查看支出統計頁面與圓餅圖
     await page.getByRole("button", { name: "支出統計", exact: true }).click();
@@ -188,6 +253,9 @@ test.describe("小組記帳與分帳 App - 端對端使用者故事驗收 (User 
     await expect(page.getByTestId("expense-pie-chart")).toBeVisible();
     await expect(page.getByTestId("stats-total-group-expense")).toContainText(
       "NT$ 1,500",
+    );
+    await expect(page.getByTestId("stats-personal-share")).toContainText(
+      "NT$ 500",
     );
   });
 });
