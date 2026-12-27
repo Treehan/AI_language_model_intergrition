@@ -187,8 +187,9 @@ export function subscribeToFirebaseWorkspace(
       users: { [uid]: currentProfile },
       currentUserUid: uid,
       ledgers,
-      transactions,
-      repayments,
+      // 複製成新物件，React 才會發現內容已更新並重新計算餘額
+      transactions: { ...transactions },
+      repayments: { ...repayments },
       notifications: [
         ...Object.values(notifications).flat(),
         // 已離開的群組讀不到通知子集合，只能從寄給本人的通知補上

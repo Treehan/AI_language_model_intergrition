@@ -27,6 +27,7 @@ test.describe("User Story 6：查看結算", () => {
 
   test("US6-S2 五人欠款只列出 3 筆建議轉帳", async ({ page }) => {
     await page.goto("/");
+    await expect(page.getByTestId("active-ledger-title")).toBeVisible();
     // 直接準備五人帳本的支出資料，淨額為 -600、-500、+200、+400、+500 元
     await page.evaluate(() => {
       const key = "tw_split_ledger_app_state_v1";

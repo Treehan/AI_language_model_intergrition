@@ -50,5 +50,9 @@ jobs:
       - name: Run Firebase end-to-end tests
         run: npm run test:e2e:firebase
 
+      - name: Show page state of failed end-to-end tests
+        if: failure()
+        run: find test-results -name error-context.md -exec cat {} +
+
       - name: Build
         run: npm run build
