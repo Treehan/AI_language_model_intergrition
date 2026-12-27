@@ -15,7 +15,7 @@ describe("ledger service validation and authorization", () => {
     localStorage.clear();
   });
 
-  it("removes legacy passwords and persisted login identities during migration", () => {
+  it("US1-S1 載入舊資料時移除密碼與登入身分", () => {
     const initial = createInitialAppState();
     const legacy = {
       ...initial,
@@ -39,7 +39,7 @@ describe("ledger service validation and authorization", () => {
     expect(persisted).not.toContain('"currentUserUid":"user-owner-1"');
   });
 
-  it("creates owner-ledgers and allows invited users to join with member permissions", () => {
+  it("US3-S1 受邀者以一般成員身分加入管理者建立的群組", () => {
     const state: AppDatabaseState = {
       ...createInitialAppState(),
       currentUserUid: "user-owner-1",
@@ -70,7 +70,7 @@ describe("ledger service validation and authorization", () => {
     expect(invalidCurrency.error).toBe("請選擇有效的帳本幣別");
   });
 
-  it("validates expense dates, categories, payer membership, participants, and caps", () => {
+  it("US4-S2 驗證支出的日期、類別、付款人、分攤成員與金額上限", () => {
     const state: AppDatabaseState = {
       ...createInitialAppState(),
       currentUserUid: "user-owner-1",
@@ -124,7 +124,7 @@ describe("ledger service validation and authorization", () => {
     });
   });
 
-  it("restricts repayments to the authenticated debtor and recipient", () => {
+  it("US7-S4 只有欠款人能標記還款，只有收款人能確認", () => {
     const base = createInitialAppState();
     const debtorState: AppDatabaseState = {
       ...base,

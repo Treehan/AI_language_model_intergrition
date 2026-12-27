@@ -1,5 +1,6 @@
 import {
   collection,
+  collectionGroup,
   doc,
   arrayUnion,
   getDoc,
@@ -10,6 +11,8 @@ import {
   where,
   writeBatch,
   type CollectionReference,
+  type Query,
+  type QuerySnapshot,
   type Unsubscribe,
 } from "firebase/firestore";
 import {
@@ -21,6 +24,7 @@ import {
   type AppDatabaseState,
 } from "@/lib/ledgers";
 import { getFirebaseClientDb } from "@/lib/firebase/client";
+import { notificationConverter } from "@/lib/firebase/converters";
 import type {
   Ledger,
   LedgerNotification,
@@ -54,6 +58,57 @@ function syncCollection<T>(
 
 function indexById<T extends { id: string }>(items: T[]): Record<string, T> {
   return Object.fromEntries(items.map((item) => [item.id, item]));
+}
+
+const MAX_PERMISSION_RETRIES = 5;
+const RETRY_DELAY_MS = 500;
+
+/**
+ * 訂閱查詢，權限被拒時自動重新訂閱。
+ * Firestore 的監聽一旦被拒就會永久停止，但以下兩種情況只是暫時的：
+ * - 剛建立群組時，監聽比群組寫入伺服器更早送達
+ * - 成員被移除時，舊的監聽失效，由 onDenied 通知呼叫端重新查詢群組清單
+ */
+function subscribeWithRetry<T>(
+  target: Query<T>,
+  onNext: (snapshot: QuerySnapshot<T>) => void,
+  onError: (error: Error) => void,
+  onDenied?: () => void,
+): Unsubscribe {
+  let failures = 0;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let unsubscribe: Unsubscribe = () => {};
+
+  const start = () => {
+    unsubscribe = onSnapshot(
+      target,
+      (snapshot) => {
+        // 本機快取的結果不代表伺服器已允許讀取
+        if (!snapshot.metadata.fromCache) {
+          failures = 0;
+        }
+        onNext(snapshot);
+      },
+      (error) => {
+        if (
+          error.code !== "permission-denied" ||
+          failures >= MAX_PERMISSION_RETRIES
+        ) {
+          onError(error);
+          return;
+        }
+        failures += 1;
+        onDenied?.();
+        retryTimer = setTimeout(start, RETRY_DELAY_MS * failures);
+      },
+    );
+  };
+  start();
+
+  return () => {
+    clearTimeout(retryTimer);
+    unsubscribe();
+  };
 }
 
 export async function persistAppStateChanges(
@@ -138,7 +193,7 @@ export async function joinFirebaseLedgerByInvite(params: {
 }): Promise<void> {
   await updateDoc(doc(getFirebaseClientDb(), "ledgers", params.ledgerId), {
     members: arrayUnion(params.uid),
-    [`roles.${params.uid}`]: "Editor",
+    [`roles.${params.uid}`]: "Member",
     [`memberProfiles.${params.uid}`]: {
       uid: params.uid,
       displayName: params.displayName,
@@ -177,6 +232,7 @@ export function subscribeToFirebaseWorkspace(
   const transactions: Record<string, Transaction[]> = {};
   const repayments: Record<string, Repayment[]> = {};
   const notifications: Record<string, LedgerNotification[]> = {};
+  let personalNotifications: LedgerNotification[] = [];
   const ledgerSubscriptions = new Map<string, Unsubscribe[]>();
 
   const emit = () => {
@@ -184,10 +240,26 @@ export function subscribeToFirebaseWorkspace(
       users: { [uid]: currentProfile },
       currentUserUid: uid,
       ledgers,
-      transactions,
-      repayments,
-      notifications: Object.values(notifications).flat(),
+      // 複製成新物件，React 才會發現內容已更新並重新計算餘額
+      transactions: { ...transactions },
+      repayments: { ...repayments },
+      notifications: [
+        ...Object.values(notifications).flat(),
+        // 已離開的群組讀不到通知子集合，只能從寄給本人的通知補上
+        ...personalNotifications.filter((item) => !(item.ledgerId in ledgers)),
+      ],
     });
+  };
+
+  let ledgerSubscription: Unsubscribe = () => {};
+  let personalNotificationSubscription: Unsubscribe = () => {};
+
+  /** 群組內容被拒絕讀取時，可能是已被移出群組，重新查詢清單與個人通知 */
+  const resync = () => {
+    ledgerSubscription();
+    ledgerSubscription = subscribeToLedgers();
+    personalNotificationSubscription();
+    personalNotificationSubscription = subscribeToPersonalNotifications();
   };
 
   const profileSubscription = onSnapshot(
@@ -201,9 +273,13 @@ export function subscribeToFirebaseWorkspace(
     onError,
   );
 
-  const ledgerSubscription = onSnapshot(
+  const subscribeToLedgers = () => subscribeWithRetry(
     query(getLedgersCollection(), where("members", "array-contains", uid)),
     (snapshot) => {
+      // 重新查詢時會先收到空的本機快取，略過以免畫面閃成「尚未加入帳本」
+      if (snapshot.metadata.fromCache && snapshot.empty) {
+        return;
+      }
       ledgers = Object.fromEntries(
         snapshot.docs.map((ledgerDocument) => [
           ledgerDocument.id,
@@ -227,7 +303,7 @@ export function subscribeToFirebaseWorkspace(
           continue;
         }
         const subscriptions = [
-          onSnapshot(
+          subscribeWithRetry(
             getTransactionsCollection(ledgerId),
             (collectionSnapshot) => {
               if (!(ledgerId in ledgers)) {
@@ -239,8 +315,9 @@ export function subscribeToFirebaseWorkspace(
               emit();
             },
             onError,
+            resync,
           ),
-          onSnapshot(
+          subscribeWithRetry(
             getRepaymentsCollection(ledgerId),
             (collectionSnapshot) => {
               if (!(ledgerId in ledgers)) {
@@ -252,8 +329,9 @@ export function subscribeToFirebaseWorkspace(
               emit();
             },
             onError,
+            resync,
           ),
-          onSnapshot(
+          subscribeWithRetry(
             getNotificationsCollection(ledgerId),
             (collectionSnapshot) => {
               if (!(ledgerId in ledgers)) {
@@ -265,6 +343,7 @@ export function subscribeToFirebaseWorkspace(
               emit();
             },
             onError,
+            resync,
           ),
         ];
         ledgerSubscriptions.set(ledgerId, subscriptions);
@@ -274,8 +353,27 @@ export function subscribeToFirebaseWorkspace(
     onError,
   );
 
+  const subscribeToPersonalNotifications = () => subscribeWithRetry(
+    query(
+      collectionGroup(getFirebaseClientDb(), "notifications").withConverter(
+        notificationConverter,
+      ),
+      where("recipientUid", "==", uid),
+    ),
+    (snapshot) => {
+      personalNotifications = snapshot.docs.map((entry) => entry.data());
+      emit();
+    },
+    // 索引尚未部署時只少了移除通知，不應讓整個帳本無法使用
+    (error) => console.warn("無法讀取個人通知", error),
+  );
+
+  ledgerSubscription = subscribeToLedgers();
+  personalNotificationSubscription = subscribeToPersonalNotifications();
+
   return () => {
     profileSubscription();
+    personalNotificationSubscription();
     ledgerSubscription();
     for (const subscriptions of ledgerSubscriptions.values()) {
       subscriptions.forEach((unsubscribe) => unsubscribe());

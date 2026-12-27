@@ -3,8 +3,12 @@
  * 遵循 ARCHITECTURE.md 第四節：與 Admin SDK 嚴格隔離
  */
 import { type FirebaseApp, getApp, getApps, initializeApp } from "firebase/app";
-import { type Auth, getAuth } from "firebase/auth";
-import { type Firestore, getFirestore } from "firebase/firestore";
+import { type Auth, connectAuthEmulator, getAuth } from "firebase/auth";
+import {
+  connectFirestoreEmulator,
+  type Firestore,
+  getFirestore,
+} from "firebase/firestore";
 
 export function isFirebaseEnabled(): boolean {
   return process.env.NEXT_PUBLIC_FIREBASE_ENABLED === "true";
@@ -36,16 +40,33 @@ export function getFirebaseClientApp(): FirebaseApp {
   return initializeApp(firebaseConfig);
 }
 
+/** 端對端測試時改連本機 Firebase Emulator，不會碰到正式資料 */
+const useEmulator = process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATOR === "true";
+let emulatorAuth: Auth | null = null;
+let emulatorDb: Firestore | null = null;
+
 /**
  * 取得 Firebase Authentication 實例
  */
 export function getFirebaseClientAuth(): Auth {
-  return getAuth(getFirebaseClientApp());
+  const auth = getAuth(getFirebaseClientApp());
+  if (useEmulator && emulatorAuth !== auth) {
+    connectAuthEmulator(auth, "http://127.0.0.1:9099", {
+      disableWarnings: true,
+    });
+    emulatorAuth = auth;
+  }
+  return auth;
 }
 
 /**
  * 取得 Cloud Firestore 實例
  */
 export function getFirebaseClientDb(): Firestore {
-  return getFirestore(getFirebaseClientApp());
+  const db = getFirestore(getFirebaseClientApp());
+  if (useEmulator && emulatorDb !== db) {
+    connectFirestoreEmulator(db, "127.0.0.1", 8080);
+    emulatorDb = db;
+  }
+  return db;
 }

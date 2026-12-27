@@ -1256,3 +1256,31 @@ export function removeMemberFromLedgerInState(
   saveAppState(nextState);
   return { nextState };
 }
+
+/**
+ * 取得目前使用者應看到的通知（User Story 4、7、8、9）
+ * - ledger：目前帳本中寄給本人或全體成員的通知
+ * - removed：寄給本人，但本人已不在該群組的通知（例如被移出群組），否則會無處可看
+ */
+export function getNotificationsForUser(
+  state: AppDatabaseState,
+  uid: string,
+  activeLedgerId: string | undefined,
+): { ledger: LedgerNotification[]; removed: LedgerNotification[] } {
+  // Firestore 不保證回傳順序，統一由新到舊排列
+  const newestFirst = [...state.notifications].sort((a, b) =>
+    b.createdAt.localeCompare(a.createdAt),
+  );
+  return {
+    ledger: newestFirst.filter(
+      (item) =>
+        item.ledgerId === activeLedgerId &&
+        (item.recipientUid === uid || item.recipientUid === "all"),
+    ),
+    removed: newestFirst.filter(
+      (item) =>
+        item.recipientUid === uid &&
+        !state.ledgers[item.ledgerId]?.members.includes(uid),
+    ),
+  };
+}

@@ -232,6 +232,7 @@ export function SettlementAndStatsPanel({
                 {statistics.categoryBreakdown.map((item) => (
                   <div
                     key={item.category}
+                    data-testid={`stats-category-${item.category}`}
                     className="flex items-center justify-between rounded-lg border border-slate-200 px-3.5 py-2.5"
                   >
                     <div className="flex items-center gap-2.5">
@@ -380,6 +381,7 @@ export function SettlementAndStatsPanel({
           {(netBalances[currentUserUid] ?? 0) < 0 ? (
             <form
               onSubmit={handleRepaySubmit}
+              noValidate
               className="grid gap-4 sm:grid-cols-4 sm:items-end"
             >
             <div>

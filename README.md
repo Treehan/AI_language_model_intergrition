@@ -15,11 +15,11 @@ npm run dev
 
 ### Firebase 雲端設定
 
-將 `.env.example` 複製為 `.env.local`，填入 Firebase Web App 設定值，並將 `NEXT_PUBLIC_FIREBASE_ENABLED` 設為 `true`。Firebase Console 需啟用 Email/Password 登入及 Firestore；Email 註冊須先完成驗證信確認才能登入。Phone 登入使用 SMS 驗證碼，不使用密碼。
+將 `.env.example` 複製為 `.env.local`，填入 Firebase Web App 設定值，並將 `NEXT_PUBLIC_FIREBASE_ENABLED` 設為 `true`。Firebase Console 需啟用 Email/Password 登入及 Firestore；註冊與登入只支援電子郵件，建立帳號後會直接登入。
 
 Firebase 模式下，登入者的帳本、支出、還款與通知會同步至 Firestore 並即時更新；關閉 `NEXT_PUBLIC_FIREBASE_ENABLED` 則使用本機範例資料。`.env.local` 已被 Git 忽略。Firebase Web 設定不是服務帳戶憑證，勿將 Service Account 私鑰或帳號密碼放入此檔。
 
-雲端邀請連結可作為加入憑證，請勿公開張貼。現行 Firestore 規則尚未驗證邀請期限或邀請碼，也未限制加入操作只能變更該成員資料；在規則完成強化並部署前，請勿將連結分享給不受信任的人。
+雲端邀請連結可作為加入憑證，請勿公開張貼。`firestore.rules` 會檢查連結是否啟用、是否過期，並限制加入者只能新增自己的成員資料。修改規則或索引後，須執行 `npx firebase-tools deploy --only firestore` 才會套用到雲端。
 
 ## 驗證與測試命令
 
@@ -33,8 +33,11 @@ npm run test:unit
 # Firestore Security Rules 模擬器權限與防竄改測試
 npm run test:rules
 
-# Playwright 端對端測試（涵蓋 User Stories 1–10 完整驗收情境）
+# Playwright 端對端測試（每個 User Story 一個檔案，對照表見 user_story.md）
 npm run test:e2e
+
+# Playwright 連接 Firebase Emulator 的端對端測試（需要 Java 25）
+npm run test:e2e:firebase
 
 # 生產環境建置與 TypeScript 型別驗證
 npm run build

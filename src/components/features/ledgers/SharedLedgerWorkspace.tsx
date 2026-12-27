@@ -42,6 +42,7 @@ import {
   createRepaymentInState,
   deleteAccountInState,
   deleteExpenseInState,
+  getNotificationsForUser,
   joinLedgerByInviteInState,
   loadAppState,
   removeMemberFromLedgerInState,
@@ -646,9 +647,8 @@ export function SharedLedgerWorkspace() {
     setFeedbackSuccess("已將該成員移出群組並發送通知");
   };
 
-  const ledgerNotifications = appState.notifications
-    .filter((n) => n.ledgerId === activeLedger?.id)
-    .slice(0, 3);
+  const { ledger: ledgerNotifications, removed: removedNotifications } =
+    getNotificationsForUser(appState, currentUserUid, activeLedger?.id);
   const activePage =
     WORKSPACE_NAV.find((item) => item.id === activeTab) ?? WORKSPACE_NAV[0];
   const totalLedgerExpense = sumIntegerAmounts(
@@ -694,6 +694,16 @@ export function SharedLedgerWorkspace() {
     />
   );
 
+  const removedNotice = removedNotifications.length > 0 && (
+    <div
+      aria-label="個人通知"
+      className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-900"
+    >
+      <span className="font-semibold">個人通知：</span>{" "}
+      {removedNotifications[0]?.message}
+    </div>
+  );
+
   if (authLoading) {
     return (
       <div className="min-h-screen bg-slate-50 text-slate-900">
@@ -721,6 +731,7 @@ export function SharedLedgerWorkspace() {
       <div className="min-h-screen bg-slate-50 text-slate-900">
         {appHeader}
         <main className="mx-auto max-w-6xl space-y-6 px-6 py-8">
+          {removedNotice}
           <div>
             <h1 className="text-2xl font-bold text-slate-900">尚未加入帳本</h1>
             <p className="mt-1 text-sm text-slate-600">
@@ -887,6 +898,8 @@ export function SharedLedgerWorkspace() {
               </Button>
             )}
           </header>
+
+          {removedNotice}
 
           {ledgerNotifications.length > 0 && (
             <div
