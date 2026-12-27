@@ -1,9 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
-  createPhoneRecaptchaVerifier,
   getAuthErrorMessage,
   loginEmailAccount,
-  normalizeTaiwanPhoneNumber,
   registerEmailAccount,
   subscribeToAuthState,
   switchTestAuthUser,
@@ -15,21 +13,7 @@ describe("Firebase Authentication boundary", () => {
     switchTestAuthUser("user-owner-1");
   });
 
-  it("normalizes Taiwan mobile numbers and rejects invalid input", () => {
-    expect(normalizeTaiwanPhoneNumber("0912-345-678")).toBe("+886912345678");
-    expect(normalizeTaiwanPhoneNumber("+886 912345678")).toBe("+886912345678");
-    expect(() => normalizeTaiwanPhoneNumber("123")).toThrow(
-      "請輸入有效的台灣手機號碼，例如 0912345678",
-    );
-  });
-
-  it("prevents test mode from simulating SMS verification codes", () => {
-    expect(() => createPhoneRecaptchaVerifier("recaptcha")).toThrow(
-      "測試環境不會傳送手機驗證簡訊",
-    );
-  });
-
-  it("uses the provider boundary for email registration without persisting passwords", async () => {
+  it("US1-S1 註冊後立即登入，且不儲存密碼", async () => {
     let activeUid = "";
     const unsubscribe = subscribeToAuthState((profile) => {
       activeUid = profile?.uid ?? "";
@@ -46,7 +30,7 @@ describe("Firebase Authentication boundary", () => {
     unsubscribe();
   });
 
-  it("reports duplicate email accounts and maps Firebase provider errors", async () => {
+  it("US1-S2 重複的電子郵件會被拒絕，並轉換 Firebase 錯誤訊息", async () => {
     await expect(
       registerEmailAccount({
         email: "ALICE@example.com",
@@ -69,7 +53,7 @@ describe("Firebase Authentication boundary", () => {
     );
   });
 
-  it("rejects phone numbers and invalid email inputs for registration and login", async () => {
+  it("US1-S3 註冊與登入都拒絕手機號碼與無效的電子郵件", async () => {
     expect(() => validateEmailOnly("0912345678")).toThrow(
       "僅支援電子郵件，不支援使用手機號碼登入或註冊",
     );

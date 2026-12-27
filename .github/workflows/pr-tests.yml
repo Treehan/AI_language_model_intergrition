@@ -23,6 +23,12 @@ jobs:
           node-version: 24
           cache: npm
 
+      - name: Set up Java for Firebase Emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+
       - name: Install dependencies
         run: npm ci
 
@@ -32,8 +38,17 @@ jobs:
       - name: Run unit tests
         run: npm run test:unit
 
+      - name: Run Firestore security rules tests
+        run: npm run test:rules
+
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
 
       - name: Run end-to-end tests
         run: npm run test:e2e
+
+      - name: Run Firebase end-to-end tests
+        run: npm run test:e2e:firebase
+
+      - name: Build
+        run: npm run build
