@@ -11,6 +11,8 @@ import {
   where,
   writeBatch,
   type CollectionReference,
+  type Query,
+  type QuerySnapshot,
   type Unsubscribe,
 } from "firebase/firestore";
 import {
@@ -56,6 +58,55 @@ function syncCollection<T>(
 
 function indexById<T extends { id: string }>(items: T[]): Record<string, T> {
   return Object.fromEntries(items.map((item) => [item.id, item]));
+}
+
+const MAX_PERMISSION_RETRIES = 5;
+const RETRY_DELAY_MS = 500;
+
+/**
+ * 訂閱查詢，權限被拒時自動重新訂閱。
+ * Firestore 的監聽一旦被拒就會永久停止，但以下兩種情況只是暫時的：
+ * - 剛建立群組時，監聽比群組寫入伺服器更早送達
+ * - 成員被移除時，舊的監聽失效，須重新查詢才會得到不含該群組的清單
+ */
+function subscribeWithRetry<T>(
+  target: Query<T>,
+  onNext: (snapshot: QuerySnapshot<T>) => void,
+  onError: (error: Error) => void,
+): Unsubscribe {
+  let failures = 0;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let unsubscribe: Unsubscribe = () => {};
+
+  const start = () => {
+    unsubscribe = onSnapshot(
+      target,
+      (snapshot) => {
+        // 本機快取的結果不代表伺服器已允許讀取
+        if (!snapshot.metadata.fromCache) {
+          failures = 0;
+        }
+        onNext(snapshot);
+      },
+      (error) => {
+        if (
+          error.code !== "permission-denied" ||
+          failures >= MAX_PERMISSION_RETRIES
+        ) {
+          onError(error);
+          return;
+        }
+        failures += 1;
+        retryTimer = setTimeout(start, RETRY_DELAY_MS * failures);
+      },
+    );
+  };
+  start();
+
+  return () => {
+    clearTimeout(retryTimer);
+    unsubscribe();
+  };
 }
 
 export async function persistAppStateChanges(
@@ -209,7 +260,7 @@ export function subscribeToFirebaseWorkspace(
     onError,
   );
 
-  const ledgerSubscription = onSnapshot(
+  const ledgerSubscription = subscribeWithRetry(
     query(getLedgersCollection(), where("members", "array-contains", uid)),
     (snapshot) => {
       ledgers = Object.fromEntries(
@@ -235,7 +286,7 @@ export function subscribeToFirebaseWorkspace(
           continue;
         }
         const subscriptions = [
-          onSnapshot(
+          subscribeWithRetry(
             getTransactionsCollection(ledgerId),
             (collectionSnapshot) => {
               if (!(ledgerId in ledgers)) {
@@ -248,7 +299,7 @@ export function subscribeToFirebaseWorkspace(
             },
             onError,
           ),
-          onSnapshot(
+          subscribeWithRetry(
             getRepaymentsCollection(ledgerId),
             (collectionSnapshot) => {
               if (!(ledgerId in ledgers)) {
@@ -261,7 +312,7 @@ export function subscribeToFirebaseWorkspace(
             },
             onError,
           ),
-          onSnapshot(
+          subscribeWithRetry(
             getNotificationsCollection(ledgerId),
             (collectionSnapshot) => {
               if (!(ledgerId in ledgers)) {
@@ -282,7 +333,7 @@ export function subscribeToFirebaseWorkspace(
     onError,
   );
 
-  const personalNotificationSubscription = onSnapshot(
+  const personalNotificationSubscription = subscribeWithRetry(
     query(
       collectionGroup(getFirebaseClientDb(), "notifications").withConverter(
         notificationConverter,
