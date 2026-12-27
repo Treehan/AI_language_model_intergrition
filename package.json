@@ -11,7 +11,7 @@
     "test:unit": "vitest run --coverage",
     "test:rules": "npx -y firebase-tools@latest emulators:exec --only firestore --project demo-shared-ledger-rules-test \"npx vitest run --config vitest.rules.config.mts\"",
     "test:e2e": "playwright test",
-    "test:e2e:firebase": "npx -y firebase-tools@latest emulators:exec --only auth,firestore --project demo-shared-ledger-e2e \"npx playwright test --config playwright.firebase.config.ts -g US9\""
+    "test:e2e:firebase": "npx -y firebase-tools@latest emulators:exec --only auth,firestore --project demo-shared-ledger-e2e \"npx playwright test --config playwright.firebase.config.ts\""
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.3.1",

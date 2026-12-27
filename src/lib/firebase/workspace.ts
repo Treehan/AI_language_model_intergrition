@@ -67,12 +67,13 @@ const RETRY_DELAY_MS = 500;
  * 訂閱查詢，權限被拒時自動重新訂閱。
  * Firestore 的監聽一旦被拒就會永久停止，但以下兩種情況只是暫時的：
  * - 剛建立群組時，監聽比群組寫入伺服器更早送達
- * - 成員被移除時，舊的監聽失效，須重新查詢才會得到不含該群組的清單
+ * - 成員被移除時，舊的監聽失效，由 onDenied 通知呼叫端重新查詢群組清單
  */
 function subscribeWithRetry<T>(
   target: Query<T>,
   onNext: (snapshot: QuerySnapshot<T>) => void,
   onError: (error: Error) => void,
+  onDenied?: () => void,
 ): Unsubscribe {
   let failures = 0;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -82,7 +83,6 @@ function subscribeWithRetry<T>(
     unsubscribe = onSnapshot(
       target,
       (snapshot) => {
-        console.warn("DBG ok", (target as unknown as {path?:string}).path ?? "query", snapshot.size, snapshot.metadata.fromCache);
         // 本機快取的結果不代表伺服器已允許讀取
         if (!snapshot.metadata.fromCache) {
           failures = 0;
@@ -90,7 +90,6 @@ function subscribeWithRetry<T>(
         onNext(snapshot);
       },
       (error) => {
-        console.warn("DBG err", (target as unknown as {path?:string}).path ?? "query", error.code, error.message, failures);
         if (
           error.code !== "permission-denied" ||
           failures >= MAX_PERMISSION_RETRIES
@@ -99,6 +98,7 @@ function subscribeWithRetry<T>(
           return;
         }
         failures += 1;
+        onDenied?.();
         retryTimer = setTimeout(start, RETRY_DELAY_MS * failures);
       },
     );
@@ -251,6 +251,17 @@ export function subscribeToFirebaseWorkspace(
     });
   };
 
+  let ledgerSubscription: Unsubscribe = () => {};
+  let personalNotificationSubscription: Unsubscribe = () => {};
+
+  /** 群組內容被拒絕讀取時，可能是已被移出群組，重新查詢清單與個人通知 */
+  const resync = () => {
+    ledgerSubscription();
+    ledgerSubscription = subscribeToLedgers();
+    personalNotificationSubscription();
+    personalNotificationSubscription = subscribeToPersonalNotifications();
+  };
+
   const profileSubscription = onSnapshot(
     doc(getUsersCollection(), uid),
     (snapshot) => {
@@ -262,9 +273,13 @@ export function subscribeToFirebaseWorkspace(
     onError,
   );
 
-  const ledgerSubscription = subscribeWithRetry(
+  const subscribeToLedgers = () => subscribeWithRetry(
     query(getLedgersCollection(), where("members", "array-contains", uid)),
     (snapshot) => {
+      // 重新查詢時會先收到空的本機快取，略過以免畫面閃成「尚未加入帳本」
+      if (snapshot.metadata.fromCache && snapshot.empty) {
+        return;
+      }
       ledgers = Object.fromEntries(
         snapshot.docs.map((ledgerDocument) => [
           ledgerDocument.id,
@@ -300,6 +315,7 @@ export function subscribeToFirebaseWorkspace(
               emit();
             },
             onError,
+            resync,
           ),
           subscribeWithRetry(
             getRepaymentsCollection(ledgerId),
@@ -313,6 +329,7 @@ export function subscribeToFirebaseWorkspace(
               emit();
             },
             onError,
+            resync,
           ),
           subscribeWithRetry(
             getNotificationsCollection(ledgerId),
@@ -326,6 +343,7 @@ export function subscribeToFirebaseWorkspace(
               emit();
             },
             onError,
+            resync,
           ),
         ];
         ledgerSubscriptions.set(ledgerId, subscriptions);
@@ -335,7 +353,7 @@ export function subscribeToFirebaseWorkspace(
     onError,
   );
 
-  const personalNotificationSubscription = subscribeWithRetry(
+  const subscribeToPersonalNotifications = () => subscribeWithRetry(
     query(
       collectionGroup(getFirebaseClientDb(), "notifications").withConverter(
         notificationConverter,
@@ -349,6 +367,9 @@ export function subscribeToFirebaseWorkspace(
     // 索引尚未部署時只少了移除通知，不應讓整個帳本無法使用
     (error) => console.warn("無法讀取個人通知", error),
   );
+
+  ledgerSubscription = subscribeToLedgers();
+  personalNotificationSubscription = subscribeToPersonalNotifications();
 
   return () => {
     profileSubscription();
