@@ -30,7 +30,6 @@ async function register(
 async function newUser(browser: Browser, name: string): Promise<Page> {
   const context = await browser.newContext();
   const page = await context.newPage();
-  page.on("console", (m) => console.log(name, m.type(), m.text())); // TEMP
   await page.goto("/");
   await register(page, name);
   await expect(page.getByTestId("current-user-name")).toHaveText(name);
