@@ -2,12 +2,9 @@ import {
   createUserWithEmailAndPassword,
   deleteUser,
   onAuthStateChanged,
-  RecaptchaVerifier,
   signInWithEmailAndPassword,
-  signInWithPhoneNumber,
   signOut,
   updateProfile,
-  type ConfirmationResult,
   type User,
 } from "firebase/auth";
 import { getFirebaseClientAuth } from "@/lib/firebase/client";
@@ -54,7 +51,8 @@ const testProfiles: Record<string, AuthenticatedProfile> = {
 let testCurrentProfile: AuthenticatedProfile | null = isTestAuthEnabled
   ? testProfiles["user-owner-1"]!
   : null;
-let pendingPhoneConfirmation: ConfirmationResult | null = null;
+/** 註冊中的暱稱：Firebase 會在寫入暱稱前就先通知登入成功，須先記住才能立即顯示 */
+let registeringDisplayName = "";
 const authStateListeners = new Set<
   (profile: AuthenticatedProfile | null) => void
 >();
@@ -70,7 +68,7 @@ function profileFromFirebaseUser(user: User): AuthenticatedProfile {
     uid: user.uid,
     email: user.email ?? "",
     phone: user.phoneNumber ?? "",
-    displayName: user.displayName ?? "",
+    displayName: user.displayName || registeringDisplayName,
   };
 }
 
@@ -137,13 +135,17 @@ export async function registerEmailAccount(params: {
     return;
   }
 
-  const auth = getFirebaseClientAuth();
-  const credential = await createUserWithEmailAndPassword(
-    auth,
-    email,
-    params.password,
-  );
-  await updateProfile(credential.user, { displayName });
+  registeringDisplayName = displayName;
+  try {
+    const credential = await createUserWithEmailAndPassword(
+      getFirebaseClientAuth(),
+      email,
+      params.password,
+    );
+    await updateProfile(credential.user, { displayName });
+  } finally {
+    registeringDisplayName = "";
+  }
 }
 
 export async function loginEmailAccount(params: {
@@ -173,65 +175,6 @@ export async function loginEmailAccount(params: {
     email,
     params.password,
   );
-}
-
-export function createPhoneRecaptchaVerifier(
-  containerId: string,
-): RecaptchaVerifier {
-  if (isTestAuthEnabled) {
-    throw new Error("測試環境不會傳送手機驗證簡訊");
-  }
-  return new RecaptchaVerifier(
-    getFirebaseClientAuth(),
-    containerId,
-    { size: "invisible" },
-  );
-}
-
-export function normalizeTaiwanPhoneNumber(input: string): string {
-  const normalized = input.trim().replace(/[()\s-]/g, "");
-  if (/^09\d{8}$/.test(normalized)) {
-    return `+886${normalized.slice(1)}`;
-  }
-  if (/^8869\d{8}$/.test(normalized)) {
-    return `+${normalized}`;
-  }
-  if (/^\+8869\d{8}$/.test(normalized)) {
-    return normalized;
-  }
-  throw new Error("請輸入有效的台灣手機號碼，例如 0912345678");
-}
-
-export async function sendPhoneVerificationCode(
-  phoneNumber: string,
-  verifier: RecaptchaVerifier,
-): Promise<void> {
-  pendingPhoneConfirmation = await signInWithPhoneNumber(
-    getFirebaseClientAuth(),
-    normalizeTaiwanPhoneNumber(phoneNumber),
-    verifier,
-  );
-}
-
-export async function confirmPhoneVerificationCode(params: {
-  code: string;
-  displayName?: string;
-}): Promise<AuthenticatedProfile> {
-  if (!/^\d{6}$/.test(params.code)) {
-    throw new Error("請輸入簡訊中的 6 位數驗證碼");
-  }
-  if (!pendingPhoneConfirmation) {
-    throw new Error("請先傳送手機驗證碼");
-  }
-
-  const credential = await pendingPhoneConfirmation.confirm(params.code);
-  pendingPhoneConfirmation = null;
-  if (params.displayName?.trim()) {
-    await updateProfile(credential.user, {
-      displayName: params.displayName.trim(),
-    });
-  }
-  return profileFromFirebaseUser(credential.user);
 }
 
 export async function signOutCurrentUser(): Promise<void> {
@@ -296,14 +239,6 @@ export function getAuthErrorMessage(error: unknown): string {
       return "帳號或密碼不正確，請重新輸入";
     case "auth/too-many-requests":
       return "嘗試次數過多，請稍後再試";
-    case "auth/invalid-phone-number":
-      return "請輸入有效的手機號碼";
-    case "auth/invalid-verification-code":
-      return "手機驗證碼不正確，請重新輸入";
-    case "auth/code-expired":
-      return "手機驗證碼已過期，請重新傳送";
-    case "auth/captcha-check-failed":
-      return "人機驗證失敗，請重新嘗試";
     case "auth/operation-not-allowed":
       return "Firebase 尚未啟用此登入方式，請聯絡管理者";
     case "auth/unauthorized-domain":

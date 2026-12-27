@@ -193,43 +193,76 @@ export function calculateNetBalances(
   return balances;
 }
 
+/** 未結清成員在此人數以內時，保證找出最少轉帳次數；超過時改用貪婪法避免運算量過大 */
+const MAX_EXACT_SETTLEMENT_MEMBERS = 16;
+
+interface MemberBalance {
+  uid: string;
+  amount: number;
+}
+
 /**
- * 最少轉帳次數結算演算法（User Story 6）
- * 根據每位成員的淨額，將欠款人（淨額 < 0）與債權人（淨額 > 0）依絕對金額由大到小排序並配對，
- * 產生建議還款清單，且所有轉帳皆為正整數。
+ * 將成員切成最多個「淨額總和為 0」的小組。
+ * n 人的小組最多 n - 1 筆轉帳即可結清，因此小組越多，總轉帳次數越少。
+ * 以位元遮罩代表成員子集合，groupCount[mask] 為該子集合最多可切出的小組數。
  */
-export function simplifyDebts(
-  netBalances: Record<string, number>,
-): SettlementTransfer[] {
-  const debtors: { uid: string; amount: number }[] = [];
-  const creditors: { uid: string; amount: number }[] = [];
+function splitIntoZeroSumGroups(members: MemberBalance[]): MemberBalance[][] {
+  if (members.length > MAX_EXACT_SETTLEMENT_MEMBERS) {
+    return [members];
+  }
+  const size = 1 << members.length;
+  const sums = new Array<number>(size).fill(0);
+  const groupCount = new Array<number>(size).fill(0);
+  const lastMember = new Array<number>(size).fill(0);
 
-  let totalNet = 0;
-  for (const [uid, balance] of Object.entries(netBalances)) {
-    assertSafeIntegerAmount(balance, "成員淨額");
-    totalNet += balance;
-    if (balance < 0) {
-      debtors.push({ uid, amount: -balance });
-    } else if (balance > 0) {
-      creditors.push({ uid, amount: balance });
+  for (let mask = 1; mask < size; mask += 1) {
+    let best = -1;
+    for (let index = 0; index < members.length; index += 1) {
+      const bit = 1 << index;
+      if ((mask & bit) === 0) {
+        continue;
+      }
+      const rest = mask ^ bit;
+      sums[mask] = sums[rest] + members[index].amount;
+      if (groupCount[rest] > best) {
+        best = groupCount[rest];
+        lastMember[mask] = index;
+      }
     }
+    groupCount[mask] = best + (sums[mask] === 0 ? 1 : 0);
   }
 
-  if (totalNet !== 0) {
-    throw new Error("全體成員淨額總和必須為 0");
+  // 由完整集合往回走，每遇到總和為 0 的子集合就開始新的小組
+  const groups: MemberBalance[][] = [];
+  for (let mask = size - 1; mask > 0; mask ^= 1 << lastMember[mask]) {
+    if (sums[mask] === 0) {
+      groups.push([]);
+    }
+    groups[groups.length - 1].push(members[lastMember[mask]]);
   }
+  return groups;
+}
 
-  // 排序：金額大者優先配對，金額相同時依 UID 字典序保持決定性結果
-  const sortDesc = (
-    a: { uid: string; amount: number },
-    b: { uid: string; amount: number },
-  ) => (b.amount !== a.amount ? b.amount - a.amount : a.uid.localeCompare(b.uid));
+/** 金額大者優先配對，金額相同時依 UID 字典序保持決定性結果 */
+function compareByAmountDesc(a: MemberBalance, b: MemberBalance): number {
+  return b.amount !== a.amount
+    ? b.amount - a.amount
+    : a.uid.localeCompare(b.uid);
+}
 
+/** 在單一小組內，反覆讓欠款最多者付給應收最多者，直到結清 */
+function settleGroup(group: MemberBalance[]): SettlementTransfer[] {
+  const debtors = group
+    .filter((member) => member.amount < 0)
+    .map((member) => ({ uid: member.uid, amount: -member.amount }));
+  const creditors = group
+    .filter((member) => member.amount > 0)
+    .map((member) => ({ ...member }));
   const transfers: SettlementTransfer[] = [];
 
   while (debtors.length > 0 && creditors.length > 0) {
-    debtors.sort(sortDesc);
-    creditors.sort(sortDesc);
+    debtors.sort(compareByAmountDesc);
+    creditors.sort(compareByAmountDesc);
 
     const debtor = debtors[0];
     const creditor = creditors[0];
@@ -254,6 +287,32 @@ export function simplifyDebts(
   }
 
   return transfers;
+}
+
+/**
+ * 最少轉帳次數結算演算法（User Story 6）
+ * 先切成最多個可各自結清的小組，再於各小組內配對，所有轉帳皆為正整數。
+ */
+export function simplifyDebts(
+  netBalances: Record<string, number>,
+): SettlementTransfer[] {
+  const unsettled: MemberBalance[] = [];
+  let totalNet = 0;
+  for (const [uid, amount] of Object.entries(netBalances)) {
+    assertSafeIntegerAmount(amount, "成員淨額");
+    totalNet += amount;
+    if (amount !== 0) {
+      unsettled.push({ uid, amount });
+    }
+  }
+
+  if (totalNet !== 0) {
+    throw new Error("全體成員淨額總和必須為 0");
+  }
+
+  return splitIntoZeroSumGroups(unsettled)
+    .flatMap(settleGroup)
+    .sort((a, b) => b.amount - a.amount);
 }
 
 /**

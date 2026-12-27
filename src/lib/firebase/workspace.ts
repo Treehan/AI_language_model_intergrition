@@ -1,5 +1,6 @@
 import {
   collection,
+  collectionGroup,
   doc,
   arrayUnion,
   getDoc,
@@ -21,6 +22,7 @@ import {
   type AppDatabaseState,
 } from "@/lib/ledgers";
 import { getFirebaseClientDb } from "@/lib/firebase/client";
+import { notificationConverter } from "@/lib/firebase/converters";
 import type {
   Ledger,
   LedgerNotification,
@@ -138,7 +140,7 @@ export async function joinFirebaseLedgerByInvite(params: {
 }): Promise<void> {
   await updateDoc(doc(getFirebaseClientDb(), "ledgers", params.ledgerId), {
     members: arrayUnion(params.uid),
-    [`roles.${params.uid}`]: "Editor",
+    [`roles.${params.uid}`]: "Member",
     [`memberProfiles.${params.uid}`]: {
       uid: params.uid,
       displayName: params.displayName,
@@ -177,6 +179,7 @@ export function subscribeToFirebaseWorkspace(
   const transactions: Record<string, Transaction[]> = {};
   const repayments: Record<string, Repayment[]> = {};
   const notifications: Record<string, LedgerNotification[]> = {};
+  let personalNotifications: LedgerNotification[] = [];
   const ledgerSubscriptions = new Map<string, Unsubscribe[]>();
 
   const emit = () => {
@@ -186,7 +189,11 @@ export function subscribeToFirebaseWorkspace(
       ledgers,
       transactions,
       repayments,
-      notifications: Object.values(notifications).flat(),
+      notifications: [
+        ...Object.values(notifications).flat(),
+        // 已離開的群組讀不到通知子集合，只能從寄給本人的通知補上
+        ...personalNotifications.filter((item) => !(item.ledgerId in ledgers)),
+      ],
     });
   };
 
@@ -274,8 +281,24 @@ export function subscribeToFirebaseWorkspace(
     onError,
   );
 
+  const personalNotificationSubscription = onSnapshot(
+    query(
+      collectionGroup(getFirebaseClientDb(), "notifications").withConverter(
+        notificationConverter,
+      ),
+      where("recipientUid", "==", uid),
+    ),
+    (snapshot) => {
+      personalNotifications = snapshot.docs.map((entry) => entry.data());
+      emit();
+    },
+    // 索引尚未部署時只少了移除通知，不應讓整個帳本無法使用
+    (error) => console.warn("無法讀取個人通知", error),
+  );
+
   return () => {
     profileSubscription();
+    personalNotificationSubscription();
     ledgerSubscription();
     for (const subscriptions of ledgerSubscriptions.values()) {
       subscriptions.forEach((unsubscribe) => unsubscribe());
