@@ -82,6 +82,7 @@ function subscribeWithRetry<T>(
     unsubscribe = onSnapshot(
       target,
       (snapshot) => {
+        console.warn("DBG ok", (target as unknown as {path?:string}).path ?? "query", snapshot.size, snapshot.metadata.fromCache);
         // 本機快取的結果不代表伺服器已允許讀取
         if (!snapshot.metadata.fromCache) {
           failures = 0;
@@ -89,6 +90,7 @@ function subscribeWithRetry<T>(
         onNext(snapshot);
       },
       (error) => {
+        console.warn("DBG err", (target as unknown as {path?:string}).path ?? "query", error.code, error.message, failures);
         if (
           error.code !== "permission-denied" ||
           failures >= MAX_PERMISSION_RETRIES
